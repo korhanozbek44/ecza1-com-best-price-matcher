@@ -3,7 +3,7 @@
     const MONTHS = ['oca', 'şub', 'mar', 'nis', 'may', 'haz', 'tem', 'ağu', 'eyl', 'eki', 'kas', 'ara'];
     // Hesap 2^ürün sayısı kadar durum gezdiği için listeyi sınırlıyoruz.
     const MAX_ITEMS = 15;
-    const DEFAULT_SETTINGS = { minRating: 8.5, minMonths: 3, shipping: 130, allowUnrated: false, allowNoExpiry: true, useCampaign: true };
+    const DEFAULT_SETTINGS = { minRating: 8.5, minMonths: 3, shipping: 130, freeOver: 1000, allowUnrated: false, allowNoExpiry: true };
 
     // Site 1.000 TL üstünü "1,218 TL,41" diye yazıyor; bu yüzden son iki haneyi kuruş sayıyoruz.
     const parsePrice = (text) => {
@@ -40,7 +40,7 @@
     };
 
     // Ecza1'in "X TL ve üzeri kargo ücretsiz" kampanya sayfasını okur. Tutar ya da tarih
-    // anlaşılamazsa veya kampanya bugün geçerli değilse null döner; o zaman kargo tahmini ücretle sayılır.
+    // anlaşılamazsa veya kampanya bugün geçerli değilse null döner.
     const parseCampaign = (text, now = new Date()) => {
         const amount = text.match(/([\d.]+)\s*TL ve üzeri alımlarda kargo ücretsiz/);
         const dates = text.match(/(\d{1,2})(?:\s+(\p{L}+))?(?:\s+(\d{4}))?\s*[-–]\s*(\d{1,2})\s+(\p{L}+)\s+(\d{4})\s+tarihleri/u);
@@ -209,12 +209,19 @@
         return { mask: best, covered: bits(best), total: cost[best], path: from[best] };
     };
 
-    const describe = (result, items) => {
+    const freeStatus = (seller, subtotal, campaign) => {
+        const reaches = (over) => over > 0 && subtotal >= over;
+        if (!reaches(seller.freeShippingOver)) return null;
+        return reaches(seller.ownFreeOver) || reaches(campaign?.freeOver) ? 'sure' : 'setting';
+    };
+
+    const describe = (result, items, campaign) => {
         const shipments = [];
         for (let node = result.path; node; node = node.prev) {
             const { seller, subtotal, shipping, indexes, extra } = node.option;
             shipments.push({
                 sellerId: seller.id, sellerName: seller.name, rating: seller.rating, minCart: seller.minCart, subtotal, shipping,
+                free: freeStatus(seller, subtotal, campaign),
                 extra: extra && { itemId: items[extra.index].id, qty: extra.add, reason: extra.reason },
                 lines: indexes.flatMap((index) => {
                     const product = seller.products.get(index);
@@ -232,11 +239,14 @@
         };
     };
 
-    // settings.campaign: { freeOver } — Ecza1'in tüm satıcılarda geçerli ücretsiz kargo sınırı.
+    // settings.freeOver: tek satıcıdan bu tutarın (TL) üstünde kargo ücretsiz sayılır.
+    // settings.campaign: kampanya sayfasından okunan { freeOver }; hesabı değiştirmez, ücretsiz kargonun kesin olup olmadığını söyler.
     // items: [{ id, name, qty, offers }] — offers, ürünün tüm sayfalarındaki ilanların birleşimi.
     const solve = (items, settings, now = new Date()) => {
         const shipping = Math.round(settings.shipping * 100);
-        const freeOver = (offer) => Math.min(...[offer.freeShippingOver, settings.campaign?.freeOver].filter(Boolean), Infinity);
+        const limit = Math.round((settings.freeOver || 0) * 100);
+        // İki sınırdan düşük olanı; 0, sınır yok demektir.
+        const freeOver = (offer) => (offer.freeShippingOver && limit ? Math.min(offer.freeShippingOver, limit) : offer.freeShippingOver || limit);
         const unavailable = [];
         const cheapest = {};
         const usable = [];
@@ -267,7 +277,7 @@
                 if (!sellers.has(sellerId)) {
                     sellers.set(sellerId, {
                         id: sellerId, name: first.sellerName, rating: first.rating, minCart: first.minCart,
-                        freeShippingOver: Number.isFinite(freeOver(first)) ? freeOver(first) : 0, products: new Map(),
+                        freeShippingOver: freeOver(first), ownFreeOver: first.freeShippingOver, products: new Map(),
                     });
                 }
                 sellers.get(sellerId).products.set(index, product);
@@ -284,8 +294,8 @@
         });
         const better = extra.covered > strict.covered || (extra.covered === strict.covered && extra.total < strict.total);
         return {
-            best: strict.covered ? describe(strict, usable) : null,
-            suggestion: better ? describe(extra, usable) : null,
+            best: strict.covered ? describe(strict, usable, settings.campaign) : null,
+            suggestion: better ? describe(extra, usable, settings.campaign) : null,
             unavailable,
             cheapest,
         };

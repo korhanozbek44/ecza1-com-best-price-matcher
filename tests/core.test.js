@@ -141,18 +141,29 @@ test('kargo kampanyası: tutar ve tarih sayfadan okunur', () => {
     assert.equal(read(CAMPAIGN_TEXT.replace('14 - 31 Aralık 2026 tarihleri', 'Yakında')), null);
 });
 
-test('kampanya her satıcıda geçerli; satıcının daha düşük eşiği varsa o kullanılır', () => {
-    const campaign = { freeOver: 99900 };
-    const one = (o) => solve([item('a', [offer(o)])], { campaign }).best.shipping;
-    assert.equal(one({ price: 99900 }), 0);
-    assert.equal(one({ price: 99899 }), 13000);
+test('ücretsiz kargo sınırı ayardan gelir; satıcının daha düşük sınırı varsa o kullanılır', () => {
+    const one = (o, settings) => solve([item('a', [offer(o)])], { freeOver: 1000, ...settings }).best.shipping;
+    assert.equal(core.DEFAULT_SETTINGS.freeOver, 1000);
+    assert.equal(one({ price: 100000 }), 0);
+    assert.equal(one({ price: 99999 }), 13000);
+    assert.equal(one({ price: 100000 }, { freeOver: 1500 }), 13000);
+    assert.equal(one({ price: 900000 }, { freeOver: 0 }), 13000);
     assert.equal(one({ price: 60000, freeShippingOver: 60000 }), 0);
-    assert.equal(one({ price: 99900, freeShippingOver: 350000 }), 0);
+    assert.equal(one({ price: 100000, freeShippingOver: 350000 }), 0);
+});
+
+test('ücretsiz kargo yalnızca kampanya ya da satıcı doğruluyorsa kesindir', () => {
+    const free = (o, campaign) => solve([item('a', [offer(o)])], { freeOver: 1000, campaign }).best.shipments[0].free;
+    assert.equal(free({ price: 100000 }, { freeOver: 99900 }), 'sure');
+    assert.equal(free({ price: 100000 }, null), 'setting');
+    assert.equal(free({ price: 100000 }, { freeOver: 150000 }), 'setting');
+    assert.equal(free({ price: 60000, freeShippingOver: 60000 }, null), 'sure');
+    assert.equal(free({ price: 60000 }, { freeOver: 99900 }), null);
 });
 
 test('ek adet, kargoyu ücretsiz yaparak ucuzlatıyorsa önerilir', () => {
     const items = [item('a', [offer({ sellerId: 'x', price: 95000 })]), item('b', [offer({ sellerId: 'x', price: 2000 })])];
-    const r = solve(items, { campaign: { freeOver: 99900 } });
+    const r = solve(items, { freeOver: 999 });
     assert.equal(r.best.total, 97000 + 13000);
     assert.equal(r.suggestion.total, 97000 + 4000);
     assert.deepEqual(r.suggestion.shipments[0].extra, { itemId: 'b', qty: 2, reason: 'freeShipping' });
@@ -207,8 +218,8 @@ test('gerçek sepet: 3.853,20 TL, ek serumla 3.775,49 TL', () => {
     assert.deepEqual(r.suggestion.shipments.map((s) => s.sellerId).sort(), ['CRANBERRY', 'WinWin', 'coco21', 'erenergun']);
 });
 
-test('gerçek sepet, 999 TL üstü ücretsiz kargo kampanyasıyla', () => {
-    const r = solve(realItems(), { campaign: { freeOver: 99900 } });
+test('gerçek sepet, 1.000 TL üstü ücretsiz kargoyla', () => {
+    const r = solve(realItems(), { freeOver: 1000 });
     assert.deepEqual([r.best.subtotal, r.best.shipping], [333320, 39000]);
     assert.deepEqual([r.suggestion.subtotal, r.suggestion.shipping], [333604, 26000]);
 });

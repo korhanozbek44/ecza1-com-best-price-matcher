@@ -9,7 +9,7 @@ Bu eklenti, ecza1.com'da alacağınız ürünler için kargo ücreti ve satıcı
 
 En düşük satıcı puanı (8,5), miad (3 ay) ve satıcı başına kargo (130 TL) ayar sayfasından değiştirilebilir.
 
-Kargo ücreti tahminidir; kesin tutar sepette, seçilen kargo firmasına göre belli olur. Ecza1'in ücretsiz kargo kampanyası (ör. tek satıcıdan 999 TL üzeri) varsa sınır ve tarih kampanya sayfasından okunup hesaba katılır.
+Kargo ücreti tahminidir; kesin tutar sepette, seçilen kargo firmasına göre belli olur. Tek satıcıdan 1.000 TL ve üzeri alımda kargo 0 TL sayılır; bu sınır ayarlardan değiştirilebilir. Ecza1'in kampanya sayfası sınırı doğruluyorsa "kesin", doğrulamıyorsa "tahmini" yazılır.
 
 ## Kurulumu
 ### Chrome

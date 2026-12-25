@@ -236,7 +236,7 @@
             await set({ view: 'loading', progress: { done: 0, count: ids.length } });
             const [pages, campaign] = await Promise.all([
                 Reader.readAll(ids, (done) => set({ progress: { done, count: ids.length } })),
-                settings.useCampaign ? Reader.readCampaign() : null,
+                settings.freeOver ? Reader.readCampaign() : null,
             ]);
             const failed = items.flatMap((item) => item.pages).filter((page) => pages.get(page.id).error);
             // Eksik veriyle yanlış sonuç göstermektense hangi sayfanın okunamadığını söyle.
@@ -285,10 +285,16 @@
             shipment.extra && h('span', { className: 'muted' }, `${shipment.extra.reason === 'freeShipping' ? 'Ücretsiz kargo' : 'Minimum sepet'} için ${shipment.extra.qty} adet fazla: ${result.names[shipment.extra.itemId]}`),
             h('div', { className: 'row between sum muted' },
                 h('span', {}, `Sepet ${tl(shipment.subtotal)}${shipment.minCart ? ` (min. ${num(shipment.minCart / 100)} TL)` : ''}`),
-                h('span', {}, shipment.shipping ? `+ ${num(shipment.shipping / 100)} TL kargo (tahmini)` : 'kargo ücretsiz')));
+                h('span', { className: shipment.free === 'sure' ? 'ok' : '' }, `+ ${num(shipment.shipping / 100)} TL kargo (${shipment.free === 'sure' ? 'kesin' : 'tahmini'})`)));
+
+        const campaignNote = (campaign, limit) => {
+            if (!campaign) return 'Ecza1 kampanya sayfasından doğrulanamadı, sepette kontrol et.';
+            if (campaign.freeOver > limit * 100) return `Kampanya sayfasında sınır ${num(campaign.freeOver / 100)} TL yazıyor, ayarını güncelle.`;
+            return `Kampanya ${campaign.until} gününe kadar, en ucuz kargo firmasını seçersen geçerli.`;
+        };
 
         const resultView = (result) => {
-            const { campaign } = result.settings;
+            const { campaign, freeOver: limit } = result.settings;
             const showExtra = state.showExtra && result.suggestion;
             const shown = showExtra ? result.suggestion : result.best;
             const saving = result.best && result.suggestion ? result.best.total - result.suggestion.total : 0;
@@ -299,8 +305,9 @@
                     shown ? h('div', {},
                         h('h3', {}, showExtra ? 'Ek adetli kombinasyon' : 'En uygun kombinasyon'),
                         h('div', { className: 'total' }, tl(shown.subtotal)),
-                        h('div', { className: 'shipping' }, shown.shipping ? `+ ${tl(shown.shipping)} kargo ücreti (tahmini)` : 'Kargo ücretsiz'),
-                        h('div', { className: 'muted' }, `${shown.shipments.length} satıcı${campaign ? ` · Ecza1 kampanyası: tek satıcıdan ${num(campaign.freeOver / 100)} TL üzeri kargo ücretsiz (son gün ${campaign.until})` : ''}`))
+                        h('div', { className: 'shipping' }, `+ ${tl(shown.shipping)} kargo ücreti (${shown.shipments.every((s) => s.free === 'sure') ? 'kesin' : 'tahmini'})`),
+                        h('div', { className: 'muted' }, `${shown.shipments.length} satıcı${limit ? ` · tek satıcıdan ${num(limit)} TL ve üzeri kargo ücretsiz sayıldı` : ''}`),
+                        limit > 0 && h('div', { className: 'muted' }, campaignNote(campaign, limit)))
                         : h('h3', {}, 'Bu koşullarla kombinasyon bulunamadı'),
                     !showExtra && result.unavailable.length > 0 && h('div', { className: 'note bad' },
                         h('strong', {}, shown ? 'Toplama girmeyen ürünler' : 'Nedeni'),

@@ -1,6 +1,6 @@
 const { DEFAULT_SETTINGS } = globalThis.Ecza1Core;
-const LIMITS = { minRating: [0, 10], minMonths: [0, 120], shipping: [0, 10000] };
-const CHECKS = ['useCampaign', 'allowNoExpiry', 'allowUnrated'];
+const LIMITS = { minRating: [0, 10], minMonths: [0, 120], shipping: [0, 10000], freeOver: [0, 100000] };
+const CHECKS = ['allowNoExpiry', 'allowUnrated'];
 const field = (id) => document.getElementById(id);
 const status = field('status');
 

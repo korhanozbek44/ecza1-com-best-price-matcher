@@ -61,7 +61,7 @@
         return results;
     };
 
-    // Okunamazsa kampanya yok sayılır; kargo olduğundan ucuz gösterilmez.
+    // Okunamazsa null döner; ücretsiz kargo o zaman "kesin" diye gösterilmez.
     const readCampaign = async () => {
         try {
             const response = await fetch('/sayfa/kargo-kampanyasi');
