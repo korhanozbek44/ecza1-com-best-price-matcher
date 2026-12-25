@@ -72,7 +72,7 @@ test('minimum sepet geçilmeden satıcı seçilmez, ek adet ayrı öneri olur', 
     assert.equal(r.best.shipments[0].sellerId, 'y');
     assert.equal(r.best.total, 83000);
     assert.equal(r.suggestion.total, 73000);
-    assert.deepEqual(r.suggestion.shipments[0].extra, { itemId: 'a', qty: 1 });
+    assert.deepEqual(r.suggestion.shipments[0].extra, { itemId: 'a', qty: 1, reason: 'minCart' });
     assert.equal(r.suggestion.shipments[0].lines[0].qty, 2);
 });
 
@@ -126,6 +126,49 @@ test('aynı ilan iki sayfada görünürse stok iki kez sayılmaz', () => {
     assert.deepEqual(r.unavailable, [{ itemId: 'a', reason: 'qty', max: 1 }]);
 });
 
+const CAMPAIGN_TEXT = 'KOLAYGELSİN, DHL ve YURTİÇİ Kargoda; 999 TL ve üzeri alımlarda kargo ücretsiz 2) ... 6) Kargo kampanyası süresi ne kadar?14 - 31 Aralık 2026 tarihleri arasında geçerlidir.7) Hangi';
+
+test('kargo kampanyası: tutar ve tarih sayfadan okunur', () => {
+    const read = (text, now = NOW) => core.parseCampaign(text, now);
+    assert.deepEqual(read(CAMPAIGN_TEXT), { freeOver: 99900, until: '31 Aralık 2026' });
+    assert.ok(read(CAMPAIGN_TEXT, new Date(2026, 11, 31, 23, 30)));
+    assert.equal(read(CAMPAIGN_TEXT, new Date(2027, 0, 1)), null);
+    assert.equal(read(CAMPAIGN_TEXT, new Date(2026, 11, 13)), null);
+    assert.ok(read(CAMPAIGN_TEXT.replace('14 - 31 Aralık 2026', '20 Aralık - 10 Ocak 2027')));
+    assert.ok(read(CAMPAIGN_TEXT.replace('14 - 31 Aralık 2026', '20 Aralık 2026 – 10 Ocak 2027')));
+    assert.equal(read(CAMPAIGN_TEXT.replace('999 TL', '1.250 TL')).freeOver, 125000);
+    assert.equal(read('Kampanya sona erdi'), null);
+    assert.equal(read(CAMPAIGN_TEXT.replace('14 - 31 Aralık 2026 tarihleri', 'Yakında')), null);
+});
+
+test('ücretsiz kargo sınırı ayardan gelir; satıcının daha düşük sınırı varsa o kullanılır', () => {
+    const one = (o, settings) => solve([item('a', [offer(o)])], { freeOver: 1000, ...settings }).best.shipping;
+    assert.equal(core.DEFAULT_SETTINGS.freeOver, 1000);
+    assert.equal(one({ price: 100000 }), 0);
+    assert.equal(one({ price: 99999 }), 13000);
+    assert.equal(one({ price: 100000 }, { freeOver: 1500 }), 13000);
+    assert.equal(one({ price: 900000 }, { freeOver: 0 }), 13000);
+    assert.equal(one({ price: 60000, freeShippingOver: 60000 }), 0);
+    assert.equal(one({ price: 100000, freeShippingOver: 350000 }), 0);
+});
+
+test('ücretsiz kargo yalnızca kampanya ya da satıcı doğruluyorsa kesindir', () => {
+    const free = (o, campaign) => solve([item('a', [offer(o)])], { freeOver: 1000, campaign }).best.shipments[0].free;
+    assert.equal(free({ price: 100000 }, { freeOver: 99900 }), 'sure');
+    assert.equal(free({ price: 100000 }, null), 'setting');
+    assert.equal(free({ price: 100000 }, { freeOver: 150000 }), 'setting');
+    assert.equal(free({ price: 60000, freeShippingOver: 60000 }, null), 'sure');
+    assert.equal(free({ price: 60000 }, { freeOver: 99900 }), null);
+});
+
+test('ek adet, kargoyu ücretsiz yaparak ucuzlatıyorsa önerilir', () => {
+    const items = [item('a', [offer({ sellerId: 'x', price: 95000 })]), item('b', [offer({ sellerId: 'x', price: 2000 })])];
+    const r = solve(items, { freeOver: 999 });
+    assert.equal(r.best.total, 97000 + 13000);
+    assert.equal(r.suggestion.total, 97000 + 4000);
+    assert.deepEqual(r.suggestion.shipments[0].extra, { itemId: 'b', qty: 2, reason: 'freeShipping' });
+});
+
 // ecza1.com'dan 25.12.2026'da okunan gerçek ilanlar: ürün harfi + fiyat (stok 1 olanlar *)
 const REAL = `Farmalinda 8.71 500 B645.78
 Prozac 9.65 500 B645.77
@@ -173,6 +216,12 @@ test('gerçek sepet: 3.853,20 TL, ek serumla 3.775,49 TL', () => {
     assert.equal(r.best.total, 385320);
     assert.equal(r.suggestion.total, 377549);
     assert.deepEqual(r.suggestion.shipments.map((s) => s.sellerId).sort(), ['CRANBERRY', 'WinWin', 'coco21', 'erenergun']);
+});
+
+test('gerçek sepet, 1.000 TL üstü ücretsiz kargoyla', () => {
+    const r = solve(realItems(), { freeOver: 1000 });
+    assert.deepEqual([r.best.subtotal, r.best.shipping], [333320, 39000]);
+    assert.deepEqual([r.suggestion.subtotal, r.suggestion.shipping], [333604, 26000]);
 });
 
 test('kaba kuvvetle aynı sonuç (rastgele 300 sepet)', () => {
