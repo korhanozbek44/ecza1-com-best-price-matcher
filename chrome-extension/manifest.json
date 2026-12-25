@@ -1,17 +1,22 @@
 {
-    "manifest_version": 3,
-    "name": "Ecza1.com En İyi Fiyat Kombinasyonu Bulucu",
-    "version": "1.0",
-    "description": "Ecza1.com adresinde alınacak ürünleri karşılaştırarak ortak bir satıcı bularak daha az kargo ücreti ödemenize yardımcı olur.",
-    "icons": {
+  "manifest_version": 3,
+  "name": "Ecza1.com En İyi Fiyat Kombinasyonu Bulucu",
+  "version": "2.0",
+  "description": "Ecza1.com'da alacağınız ürünler için kargo ve minimum sepet tutarı dahil en uygun satıcı kombinasyonunu bulur.",
+  "icons": {
     "16": "icons/logo@16px.png",
     "48": "icons/logo@48px.png",
     "128": "icons/logo@128px.png"
-    },
-    "content_scripts": [
-      {
-        "matches": ["https://www.ecza1.com/Shop/*"],
-        "js": ["contentScript.js"]
-      }
-    ]
-  }
+  },
+  "permissions": ["storage"],
+  "action": { "default_title": "Kombinasyon ayarları" },
+  "background": { "service_worker": "background.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [
+    {
+      "matches": ["https://www.ecza1.com/*"],
+      "js": ["core.js", "store.js", "pageReader.js", "ui.js", "contentScript.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
