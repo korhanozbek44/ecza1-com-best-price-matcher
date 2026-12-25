@@ -74,6 +74,7 @@
         .ask { display: grid; gap: 14px; padding-top: 14px; }
         .ask h3, .result h3 { margin: 0; font-size: 15px; }
         .total { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+        .shipping { font-weight: 700; }
         .result { display: grid; gap: 14px; padding-top: 14px; }
         .ship { border: 1px solid #d5dade; border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; }
         .ship a { color: #26303a; overflow-wrap: anywhere; }
@@ -233,11 +234,14 @@
             const ids = [...new Set(items.flatMap((item) => item.pages.map((page) => page.id)))];
             const months = state.months;
             await set({ view: 'loading', progress: { done: 0, count: ids.length } });
-            const pages = await Reader.readAll(ids, (done) => set({ progress: { done, count: ids.length } }));
+            const [pages, campaign] = await Promise.all([
+                Reader.readAll(ids, (done) => set({ progress: { done, count: ids.length } })),
+                settings.freeOver ? Reader.readCampaign() : null,
+            ]);
             const failed = items.flatMap((item) => item.pages).filter((page) => pages.get(page.id).error);
             // Eksik veriyle yanlış sonuç göstermektense hangi sayfanın okunamadığını söyle.
             if (failed.length) return set({ view: 'failed', failed: failed.map((page) => page.title) });
-            const used = { ...settings, minMonths: months };
+            const used = { ...settings, minMonths: months, campaign };
             const solved = Core.solve(items.map((item) => ({ ...item, offers: item.pages.flatMap((page) => pages.get(page.id).value.offers) })), used);
             // Hesap sürerken liste başka sekmede değiştiyse bu sonuç geçersizdir.
             if (JSON.stringify((await Store.load()).items) !== JSON.stringify(items)) return set({ view: 'list' });
@@ -278,12 +282,19 @@
                         h('div', { className: 'muted' }, details)),
                     h('span', { className: 'price' }, tl(line.price * line.qty)));
             }),
-            shipment.extra && h('span', { className: 'muted' }, `Minimum sepet için ${shipment.extra.qty} adet fazla: ${result.names[shipment.extra.itemId]}`),
+            shipment.extra && h('span', { className: 'muted' }, `${shipment.extra.reason === 'freeShipping' ? 'Ücretsiz kargo' : 'Minimum sepet'} için ${shipment.extra.qty} adet fazla: ${result.names[shipment.extra.itemId]}`),
             h('div', { className: 'row between sum muted' },
                 h('span', {}, `Sepet ${tl(shipment.subtotal)}${shipment.minCart ? ` (min. ${num(shipment.minCart / 100)} TL)` : ''}`),
-                h('span', {}, shipment.shipping ? `+ ${num(shipment.shipping / 100)} TL kargo` : 'kargo ücretsiz')));
+                h('span', { className: shipment.free === 'sure' ? 'ok' : '' }, `+ ${num(shipment.shipping / 100)} TL kargo (${shipment.free === 'sure' ? 'kesin' : 'tahmini'})`)));
+
+        const campaignNote = (campaign, limit) => {
+            if (!campaign) return 'Ecza1 kampanya sayfasından doğrulanamadı, sepette kontrol et.';
+            if (campaign.freeOver > limit * 100) return `Kampanya sayfasında sınır ${num(campaign.freeOver / 100)} TL yazıyor, ayarını güncelle.`;
+            return `Kampanya ${campaign.until} gününe kadar, en ucuz kargo firmasını seçersen geçerli.`;
+        };
 
         const resultView = (result) => {
+            const { campaign, freeOver: limit } = result.settings;
             const showExtra = state.showExtra && result.suggestion;
             const shown = showExtra ? result.suggestion : result.best;
             const saving = result.best && result.suggestion ? result.best.total - result.suggestion.total : 0;
@@ -293,15 +304,17 @@
                 h('div', { className: 'body' }, h('div', { className: 'result' },
                     shown ? h('div', {},
                         h('h3', {}, showExtra ? 'Ek adetli kombinasyon' : 'En uygun kombinasyon'),
-                        h('div', { className: 'total' }, tl(shown.total)),
-                        h('div', { className: 'muted' }, `${shown.shipments.length} satıcı · ürünler ${tl(shown.subtotal)} + kargo ${tl(shown.shipping)}`))
+                        h('div', { className: 'total' }, tl(shown.subtotal)),
+                        h('div', { className: 'shipping' }, `+ ${tl(shown.shipping)} kargo ücreti (${shown.shipments.every((s) => s.free === 'sure') ? 'kesin' : 'tahmini'})`),
+                        h('div', { className: 'muted' }, `${shown.shipments.length} satıcı${limit ? ` · tek satıcıdan ${num(limit)} TL ve üzeri kargo ücretsiz sayıldı` : ''}`),
+                        limit > 0 && h('div', { className: 'muted' }, campaignNote(campaign, limit)))
                         : h('h3', {}, 'Bu koşullarla kombinasyon bulunamadı'),
                     !showExtra && result.unavailable.length > 0 && h('div', { className: 'note bad' },
                         h('strong', {}, shown ? 'Toplama girmeyen ürünler' : 'Nedeni'),
                         h('ul', {}, result.unavailable.map((entry) => h('li', {}, `${result.names[entry.itemId]}: ${whyUnavailable(entry, !!result.suggestion)}`)))),
                     result.suggestion && h('div', { className: 'note' },
-                        showExtra ? h('span', {}, 'Ek adetler toplama dahildir.')
-                            : h('span', {}, `${extras} alırsan ${saving > 0 ? `toplam ${tl(result.suggestion.total)} olur, ${tl(saving)} daha az ödersin.` : 'minimum sepet tutarı geçilir ve daha çok ürün alınabilir.'}`),
+                        showExtra ? h('span', {}, 'Ek adetlerin fiyatı toplama dahildir.')
+                            : h('span', {}, `${extras} alırsan ${saving > 0 ? `kargo dahil toplamda ${tl(saving)} daha az ödersin.` : 'minimum sepet tutarı geçilir ve daha çok ürün alınabilir.'}`),
                         h('div', {}, keyed(h('button', { type: 'button', className: 'link', onclick: () => set({ showExtra: !showExtra }) }, showExtra ? 'Ek adetsiz kombinasyona dön' : 'Bu kombinasyonu göster'), 'extra'))),
                     shown?.shipments.map((shipment) => shipmentCard(shipment, result)),
                     h('div', { className: 'muted' }, `Fiyatlar ${time} itibarıyla. Miad en az ${result.settings.minMonths} ay, puan en az ${num(result.settings.minRating)}.`))),

@@ -1,7 +1,7 @@
 // Ürün sayfasını görünmez bir çerçevede açıp okur. İlanlar sayfaya sonradan yüklendiği için
 // ham HTML yetmiyor; çerçeve, sitenin kendi kodunun listeyi doldurmasını sağlıyor.
 (() => {
-    const { parseOffers } = globalThis.Ecza1Core;
+    const { parseOffers, parseCampaign } = globalThis.Ecza1Core;
     const PATHS = { product: '/Shop/SiteProductListUserProducts', offer: '/Shop/UserProductDetail' };
     const TIMEOUT = 20000;
     const EMPTY_AFTER = 6000;
@@ -61,5 +61,17 @@
         return results;
     };
 
-    globalThis.Ecza1Reader = { pageInfo, readPage, readAll };
+    // Okunamazsa null döner; ücretsiz kargo o zaman "kesin" diye gösterilmez.
+    const readCampaign = async () => {
+        try {
+            const response = await fetch('/sayfa/kargo-kampanyasi');
+            if (!response.ok) return null;
+            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+            return parseCampaign(doc.body.textContent.replace(/\s+/g, ' '));
+        } catch {
+            return null;
+        }
+    };
+
+    globalThis.Ecza1Reader = { pageInfo, readPage, readAll, readCampaign };
 })();
