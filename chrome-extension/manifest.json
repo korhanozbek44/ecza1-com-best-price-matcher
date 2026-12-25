@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ecza1.com En İyi Fiyat Kombinasyonu Bulucu",
-  "version": "2.0.1",
+  "version": "2.1",
   "description": "Ecza1.com'da alacağınız ürünler için kargo ve minimum sepet tutarı dahil en uygun satıcı kombinasyonunu bulur.",
   "icons": {
     "16": "icons/logo@16px.png",

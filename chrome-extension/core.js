@@ -3,7 +3,7 @@
     const MONTHS = ['oca', 'şub', 'mar', 'nis', 'may', 'haz', 'tem', 'ağu', 'eyl', 'eki', 'kas', 'ara'];
     // Hesap 2^ürün sayısı kadar durum gezdiği için listeyi sınırlıyoruz.
     const MAX_ITEMS = 15;
-    const DEFAULT_SETTINGS = { minRating: 8.5, minMonths: 3, shipping: 130, allowUnrated: false, allowNoExpiry: true };
+    const DEFAULT_SETTINGS = { minRating: 8.5, minMonths: 3, shipping: 130, allowUnrated: false, allowNoExpiry: true, useCampaign: true };
 
     // Site 1.000 TL üstünü "1,218 TL,41" diye yazıyor; bu yüzden son iki haneyi kuruş sayıyoruz.
     const parsePrice = (text) => {
@@ -37,6 +37,23 @@
         const id = match && (match[2] || url.searchParams.get('id'));
         if (!/^\d+$/.test(id || '')) return null;
         return { type: match[1].toLowerCase() === 'userproductdetail' ? 'offer' : 'product', id };
+    };
+
+    // Ecza1'in "X TL ve üzeri kargo ücretsiz" kampanya sayfasını okur. Tutar ya da tarih
+    // anlaşılamazsa veya kampanya bugün geçerli değilse null döner; o zaman kargo tahmini ücretle sayılır.
+    const parseCampaign = (text, now = new Date()) => {
+        const amount = text.match(/([\d.]+)\s*TL ve üzeri alımlarda kargo ücretsiz/);
+        const dates = text.match(/(\d{1,2})(?:\s+(\p{L}+))?(?:\s+(\d{4}))?\s*[-–]\s*(\d{1,2})\s+(\p{L}+)\s+(\d{4})\s+tarihleri/u);
+        if (!amount || !dates) return null;
+        const monthOf = (name) => MONTHS.indexOf(name.toLocaleLowerCase('tr').slice(0, 3));
+        const [, startDay, startName, startYear, endDay, endName, endYear] = dates;
+        const endMonth = monthOf(endName);
+        const startMonth = startName ? monthOf(startName) : endMonth;
+        if (endMonth < 0 || startMonth < 0) return null;
+        const start = new Date(startYear || endYear - (startMonth > endMonth ? 1 : 0), startMonth, startDay);
+        const end = new Date(endYear, endMonth, Number(endDay) + 1);
+        if (now < start || now >= end) return null;
+        return { freeOver: Number(amount[1].replace(/\./g, '')) * 100, until: `${endDay} ${endName} ${endYear}` };
     };
 
     const parseOffers = (doc) => [...doc.querySelectorAll('#userList .all-price-item')].flatMap((row) => {
@@ -90,36 +107,50 @@
         return left ? null : { lines, cost };
     };
 
+    // Sepetteki tek bir üründen fazladan alarak eksik tutarı en ucuza tamamlar.
+    const cheapestExtra = (chosen, items, missing) => {
+        let best = null;
+        chosen.forEach(([index, product]) => {
+            for (let add = Math.max(1, Math.floor(missing / product.maxPrice)); ; add += 1) {
+                const filled = fill(product.offers, items[index].qty + add);
+                if (!filled) break;
+                const added = filled.cost - product.base.cost;
+                if (added >= missing) {
+                    if (!best || added < best.added) best = { index, add, added };
+                    break;
+                }
+            }
+        });
+        return best;
+    };
+
     const sellerOptions = (seller, items, shipping, allowExtra) => {
         const entries = [...seller.products.entries()];
         const options = [];
         for (let pick = 1; pick < 1 << entries.length; pick += 1) {
             const chosen = entries.filter((_, i) => pick & (1 << i));
-            let subtotal = chosen.reduce((sum, [, product]) => sum + product.base.cost, 0);
+            const base = chosen.reduce((sum, [, product]) => sum + product.base.cost, 0);
+            const shippingFor = (subtotal) => (seller.freeShippingOver > 0 && subtotal >= seller.freeShippingOver ? 0 : shipping);
+            const cost = (subtotal) => subtotal + shippingFor(subtotal);
+            let subtotal = base >= seller.minCart ? base : null;
             let extra = null;
-            if (subtotal < seller.minCart) {
-                if (!allowExtra) continue;
-                // Minimumu, sepetteki tek bir üründen fazladan alarak en ucuza tamamla.
-                const missing = seller.minCart - subtotal;
-                chosen.forEach(([index, product]) => {
-                    const start = items[index].qty;
-                    for (let add = Math.max(1, Math.floor(missing / product.maxPrice)); ; add += 1) {
-                        const filled = fill(product.offers, start + add);
-                        if (!filled) break;
-                        const added = filled.cost - product.base.cost;
-                        if (added >= missing) {
-                            if (!extra || added < extra.added) extra = { index, add, added };
-                            break;
-                        }
+            if (allowExtra) {
+                // Ek adet ya minimum sepeti geçmek ya da kargoyu ücretsiz yapmak için işe yarar.
+                const targets = [];
+                if (base < seller.minCart) targets.push(['minCart', seller.minCart]);
+                if (shippingFor(base) > 0 && seller.freeShippingOver > 0) targets.push(['freeShipping', Math.max(seller.freeShippingOver, seller.minCart)]);
+                targets.forEach(([reason, target]) => {
+                    const found = cheapestExtra(chosen, items, target - base);
+                    if (found && (subtotal === null || cost(base + found.added) < cost(subtotal))) {
+                        subtotal = base + found.added;
+                        extra = { ...found, reason };
                     }
                 });
-                if (!extra) continue;
-                subtotal += extra.added;
             }
-            const free = seller.freeShippingOver > 0 && subtotal >= seller.freeShippingOver;
+            if (subtotal === null) continue;
             options.push({
                 seller, subtotal, extra,
-                shipping: free ? 0 : shipping,
+                shipping: shippingFor(subtotal),
                 indexes: chosen.map(([index]) => index),
                 mask: chosen.reduce((mask, [index]) => mask | (1 << index), 0),
             });
@@ -184,7 +215,7 @@
             const { seller, subtotal, shipping, indexes, extra } = node.option;
             shipments.push({
                 sellerId: seller.id, sellerName: seller.name, rating: seller.rating, minCart: seller.minCart, subtotal, shipping,
-                extra: extra && { itemId: items[extra.index].id, qty: extra.add },
+                extra: extra && { itemId: items[extra.index].id, qty: extra.add, reason: extra.reason },
                 lines: indexes.flatMap((index) => {
                     const product = seller.products.get(index);
                     const filled = extra && extra.index === index ? fill(product.offers, items[index].qty + extra.add) : product.base;
@@ -201,9 +232,11 @@
         };
     };
 
+    // settings.campaign: { freeOver } — Ecza1'in tüm satıcılarda geçerli ücretsiz kargo sınırı.
     // items: [{ id, name, qty, offers }] — offers, ürünün tüm sayfalarındaki ilanların birleşimi.
     const solve = (items, settings, now = new Date()) => {
         const shipping = Math.round(settings.shipping * 100);
+        const freeOver = (offer) => Math.min(...[offer.freeShippingOver, settings.campaign?.freeOver].filter(Boolean), Infinity);
         const unavailable = [];
         const cheapest = {};
         const usable = [];
@@ -234,7 +267,7 @@
                 if (!sellers.has(sellerId)) {
                     sellers.set(sellerId, {
                         id: sellerId, name: first.sellerName, rating: first.rating, minCart: first.minCart,
-                        freeShippingOver: first.freeShippingOver, products: new Map(),
+                        freeShippingOver: Number.isFinite(freeOver(first)) ? freeOver(first) : 0, products: new Map(),
                     });
                 }
                 sellers.get(sellerId).products.set(index, product);
@@ -258,7 +291,7 @@
         };
     };
 
-    const api = { MAX_ITEMS, DEFAULT_SETTINGS, parsePrice, monthsLeft, parsePageUrl, parseOffers, filterOffers, solve };
+    const api = { MAX_ITEMS, DEFAULT_SETTINGS, parsePrice, monthsLeft, parsePageUrl, parseCampaign, parseOffers, filterOffers, solve };
     globalThis.Ecza1Core = api;
     if (typeof module !== 'undefined') module.exports = api;
 })();

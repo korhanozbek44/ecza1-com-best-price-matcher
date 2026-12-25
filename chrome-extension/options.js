@@ -1,5 +1,6 @@
 const { DEFAULT_SETTINGS } = globalThis.Ecza1Core;
 const LIMITS = { minRating: [0, 10], minMonths: [0, 120], shipping: [0, 10000] };
+const CHECKS = ['useCampaign', 'allowNoExpiry', 'allowUnrated'];
 const field = (id) => document.getElementById(id);
 const status = field('status');
 
@@ -8,11 +9,11 @@ const show = (settings) => {
         field(id).value = String(settings[id]).replace('.', ',');
         field(id).removeAttribute('aria-invalid');
     });
-    ['allowNoExpiry', 'allowUnrated'].forEach((id) => { field(id).checked = settings[id]; });
+    CHECKS.forEach((id) => { field(id).checked = settings[id]; });
 };
 
 const read = () => {
-    const settings = { allowNoExpiry: field('allowNoExpiry').checked, allowUnrated: field('allowUnrated').checked };
+    const settings = Object.fromEntries(CHECKS.map((id) => [id, field(id).checked]));
     let valid = true;
     Object.entries(LIMITS).forEach(([id, [min, max]]) => {
         const text = field(id).value.trim().replace(',', '.');
