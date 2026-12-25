@@ -37,6 +37,17 @@ test('link: ürün ve ilan sayfaları tanınır, başka siteler tanınmaz', () =
     assert.equal(core.parsePageUrl('merhaba'), null);
 });
 
+test('link: id adresin yolunda da olabilir', () => {
+    const product = { type: 'product', id: '231238' };
+    assert.deepEqual(core.parsePageUrl('https://www.ecza1.com/Shop/SiteProductListUserProducts/231238'), product);
+    assert.deepEqual(core.parsePageUrl('https://www.ecza1.com/Shop/SiteProductListUserProducts/231238/?x=1'), product);
+    assert.deepEqual(core.parsePageUrl('https://www.ecza1.com/Shop/SiteProductListUserProducts/?id=231238'), product);
+    assert.deepEqual(core.parsePageUrl('https://www.ecza1.com/Shop/UserProductDetail/3074946'), { type: 'offer', id: '3074946' });
+    assert.equal(core.parsePageUrl('https://www.ecza1.com/Shop/SiteProductListUserProducts/abc'), null);
+    assert.equal(core.parsePageUrl('https://www.ecza1.com/Shop/SiteProductListUserProducts'), null);
+    assert.equal(core.parsePageUrl('https://www.ecza1.com/Shop/BaskaSayfa/231238'), null);
+});
+
 test('puan, puansız, miad ve miadsız filtreleri', () => {
     const offers = [offer({ rating: 8.5 }), offer({ rating: 8.49 }), offer({ rating: 0 }), offer({ expiry: 'Şub.2027' }), offer({ expiry: 'Miadsız Ürün' })];
     const r = core.filterOffers(offers, SETTINGS, NOW);
