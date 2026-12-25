@@ -32,11 +32,11 @@
             return null;
         }
         if (!/^(www\.)?ecza1\.com$/i.test(url.hostname)) return null;
-        const id = url.searchParams.get('id');
+        // Site aynı sayfayı hem ".../231238" hem de ".../?id=231238" adresiyle açıyor.
+        const match = url.pathname.match(/^\/Shop\/(SiteProductListUserProducts|UserProductDetail)(?:\/(\d+))?\/?$/i);
+        const id = match && (match[2] || url.searchParams.get('id'));
         if (!/^\d+$/.test(id || '')) return null;
-        if (/^\/Shop\/SiteProductListUserProducts\/?$/i.test(url.pathname)) return { type: 'product', id };
-        if (/^\/Shop\/UserProductDetail\/?$/i.test(url.pathname)) return { type: 'offer', id };
-        return null;
+        return { type: match[1].toLowerCase() === 'userproductdetail' ? 'offer' : 'product', id };
     };
 
     const parseOffers = (doc) => [...doc.querySelectorAll('#userList .all-price-item')].flatMap((row) => {
